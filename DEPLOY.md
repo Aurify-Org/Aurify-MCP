@@ -4,6 +4,14 @@ The gateway joins the existing `refina_network` on the home server and is
 reached by Hermes over localhost. It needs no database, no migration job, and no
 public hostname.
 
+> **Status:** steps 1 and 2 are already applied on the home server, for both
+> `~/web/staging/refinamicroservices` and `~/web/production/refinamicroservices`.
+> They are kept here as the record of what was added and how to reproduce it.
+>
+> Staging is defined but dormant: no `stg-refina-*` container is running and the
+> staging `.env` holds only the MCP image variables, so `stg-refina-mcp` cannot
+> start until the rest of the staging stack is restored.
+
 ## 1. Add the service to the production compose file
 
 In `~/web/production/refinamicroservices/docker-compose.yml`, alongside
@@ -32,15 +40,29 @@ In `~/web/production/refinamicroservices/docker-compose.yml`, alongside
       - refina_network
 ```
 
+Staging is the same block with `stg-` names, `refina_staging_network`, and port
+`127.0.0.1:8091` so it does not collide with production on 8090.
+
 ## 2. Add the image variables to `.env`
+
+Production — `~/web/production/refinamicroservices/.env`:
 
 ```
 PROD_REFINA_MCP_IMAGE=ghcr.io/aurify-org/aurify-mcp/refina-mcp
 PROD_REFINA_MCP_IMAGE_TAG=v2026.1
 ```
 
-The CI/CD pipeline rewrites `PROD_REFINA_MCP_IMAGE_TAG` on every tagged release,
-so the line must already exist for `sed` to find it.
+Staging — `~/web/staging/refinamicroservices/.env`:
+
+```
+STG_REFINA_MCP_IMAGE=ghcr.io/aurify-org/aurify-mcp/refina-mcp
+STG_REFINA_MCP_IMAGE_TAG=v2026.1s
+```
+
+The CI/CD pipeline rewrites the `*_IMAGE_TAG` line on every tagged release with
+`sed -i "s|^..._IMAGE_TAG=.*|...|"`, which only substitutes an existing line —
+it will not append one. If the line is missing, the deploy reports success while
+compose keeps using the old tag.
 
 ## 3. Push a tag
 

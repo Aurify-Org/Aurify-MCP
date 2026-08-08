@@ -93,10 +93,52 @@ jobs:
           generate_release_notes: true
 
   # =============================================================
+  #  DEPLOY — STAGING
+  # =============================================================
+  deploy-staging:
+    needs: build
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v')
+    environment: staging
+    permissions:
+      packages: read
+    steps:
+      - name: Connect to Tailscale
+        uses: tailscale/github-action@v3
+        with:
+          oauth-client-id: ${{ secrets.TAILSCALE_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TAILSCALE_OAUTH_CLIENT_SECRET }}
+          tags: tag:ci
+
+      - name: Extract tag name
+        run: echo "TAG_NAME=${GITHUB_REF#refs/tags/}" >> $GITHUB_ENV
+
+      - name: Lowercase repository name
+        run: echo "REPO_LOWERCASE=${GITHUB_REPOSITORY,,}" >> $GITHUB_ENV
+
+      - name: Deploy to Staging Server
+        run: |
+          ssh -o StrictHostKeyChecking=no mifta@homeserver "
+            set -e
+            export DOCKER_HOST=${{ env.PODMAN_SOCKET }} &&
+            export REGISTRY_AUTH_FILE=${{ env.REGISTRY_AUTH_FILE }} &&
+            export STG_REFINA_MCP_IMAGE=${{ env.REGISTRY }}/${{ env.REPO_LOWERCASE }}/refina-mcp &&
+            export STG_REFINA_MCP_IMAGE_TAG=${{ env.TAG_NAME }} &&
+
+            cd ~/web/staging/refinamicroservices &&
+            # UPDATE FILE .env LOKAL AGAR TETAP SINKRON
+            sed -i \"s|^STG_REFINA_MCP_IMAGE_TAG=.*|STG_REFINA_MCP_IMAGE_TAG=\${STG_REFINA_MCP_IMAGE_TAG}|\" .env &&
+
+            podman login -u ${{ github.actor }} -p ${{ secrets.GHCR_TOKEN }} ${{ env.REGISTRY }} &&
+            podman pull \$STG_REFINA_MCP_IMAGE:\$STG_REFINA_MCP_IMAGE_TAG &&
+            docker compose -f docker-compose.yml up -d stg-refina-mcp &&
+
+            echo 'Deploy staging selesai: stg-refina-mcp @ ${{ env.TAG_NAME }}'
+          "
+
+  # =============================================================
   #  DEPLOY — PRODUCTION
   # =============================================================
-  # No staging deploy: the gateway is stateless and carries no schema, so there
-  # is nothing for a staging rollout to de-risk that the test job does not.
   deploy-production:
     needs: build
     runs-on: ubuntu-latest
